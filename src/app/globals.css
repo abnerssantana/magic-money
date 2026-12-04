@@ -1,0 +1,35 @@
+/* Ordem das camadas declarada antes de tudo (guia de Tailwind do Astryx): reset embaixo,
+   preflight do Tailwind acima, tema/componentes do Astryx no meio e utilitários por último. */
+@layer reset, theme, base, astryx-base, astryx-theme, components, utilities;
+
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/preflight.css" layer(base);
+@import "@astryxdesign/core/reset.css";
+@import "@astryxdesign/core/astryx.css";
+@import "../theme/magic.css";
+@import "@astryxdesign/core/tailwind-theme.css";
+@import "tailwindcss/utilities.css" layer(utilities);
+
+@variant dark (&:where(.dark, .dark *));
+
+/* O modo vem do next-themes (classe .dark no <html>, aplicada antes da pintura).
+   Os tokens do Astryx usam light-dark(), que segue o color-scheme: amarrar o
+   color-scheme à classe evita um quadro no modo errado antes da hidratação. */
+html:not(.dark),
+html:not(.dark) [data-astryx-theme] {
+  color-scheme: light;
+}
+html.dark,
+html.dark [data-astryx-theme] {
+  color-scheme: dark;
+}
+
+html {
+  -webkit-tap-highlight-color: transparent;
+  background: var(--color-background-body);
+}
+body {
+  min-height: 100dvh;
+  overscroll-behavior-y: none;
+  font-family: var(--font-figtree), system-ui, sans-serif;
+}
