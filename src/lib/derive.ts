@@ -78,3 +78,11 @@ export function projection(d: Dados, today: string) {
   const caixa = d.saldoInicial + sum(d.entradas.filter((e) => e.recebido), (e) => e.valor) - sum(d.items, paidOf);
   return { rows, minAcc: rows.length ? minAcc : d.saldoInicial, minYm, caixa, totalFalta: sum(d.items, faltaOf) };
 }
+
+/** Mês mostrado: o pedido na URL se tiver dados, senão este mês (ou o mais próximo com dados). */
+export function resolveMonth(d: Dados, mesParam: string | null | undefined, today: string): { months: string[]; month: string } {
+  const months = allMonths(d, today);
+  const cur = today.slice(0, 7);
+  const month = mesParam && months.includes(mesParam) ? mesParam : months.includes(cur) ? cur : (months.find((m) => m > cur) ?? months[months.length - 1] ?? cur);
+  return { months: months.length ? months : [month], month };
+}

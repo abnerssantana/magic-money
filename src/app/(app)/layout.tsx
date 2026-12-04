@@ -1,7 +1,7 @@
 import { AppFrame } from "@/components/app-frame";
-import { requireSession } from "@/lib/auth";
 
-export default async function AppLayout({ children }: { children: React.ReactNode }) {
-  await requireSession();
+// Casca estática: não lê cookies nem dados. Os dados vêm do store do aparelho (e a sessão é checada
+// nas rotas /api), então o service worker consegue pré-carregar estas páginas e abri-las sem internet.
+export default function AppLayout({ children }: { children: React.ReactNode }) {
   return <AppFrame>{children}</AppFrame>;
 }

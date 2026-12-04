@@ -15,7 +15,9 @@ const PATHNAME = `${ROOT}/data.json`;
 const LOCAL_FILE = join(process.cwd(), ".data", "data.json");
 
 export const hasBlobStore = () => Boolean(process.env.BLOB_READ_WRITE_TOKEN);
-const isLocalMode = () => !hasBlobStore() && process.env.NODE_ENV !== "production";
+// Sem Blob, em desenvolvimento os dados ficam em .data/data.json. MAGIC_MONEY_LOCAL=1 vale o mesmo
+// num build de produção (só para testar localmente; na Vercel o disco é somente leitura).
+const isLocalMode = () => !hasBlobStore() && (process.env.NODE_ENV !== "production" || process.env.MAGIC_MONEY_LOCAL === "1");
 
 function token(): string {
   const value = process.env.BLOB_READ_WRITE_TOKEN;

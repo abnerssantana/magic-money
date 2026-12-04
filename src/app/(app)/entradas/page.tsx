@@ -1,17 +1,14 @@
 import type { Metadata } from "next";
-import { Lancamentos } from "@/components/lancamentos";
-import { MonthNav } from "@/components/month-nav";
-import { loadMonth } from "@/lib/page-data";
+import { Suspense } from "react";
+import { ListSkeleton } from "@/components/data-gate";
+import { EntradasView } from "@/components/views";
 
 export const metadata: Metadata = { title: "Entradas" };
 
-export default async function EntradasPage({ searchParams }: { searchParams: Promise<{ mes?: string }> }) {
-  const { db, months, month, today } = await loadMonth((await searchParams).mes);
-
+export default function EntradasPage() {
   return (
-    <>
-      <MonthNav months={months} current={month} />
-      <Lancamentos key={month} kind="entrada" month={month} months={months} today={today} records={db.entradas.filter((e) => e.mes === month)} />
-    </>
+    <Suspense fallback={<ListSkeleton />}>
+      <EntradasView />
+    </Suspense>
   );
 }

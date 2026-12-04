@@ -10,6 +10,9 @@ import { ListChecks, HandCoins, ChartColumn, Settings } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { Suspense, type ReactNode } from "react";
+import { InstallHint } from "@/components/install-hint";
+import { SyncBoot } from "@/components/sync-boot";
+import { SyncStatus } from "@/components/sync-status";
 
 const TABS = [
   { href: "/", label: "Contas", icon: ListChecks, keepMonth: true },
@@ -53,7 +56,10 @@ function BottomTabs() {
 export function AppFrame({ children }: { children: ReactNode }) {
   return (
     <AppShell variant="wash" contentPadding={0}>
-      <VStack gap={4} paddingInline={4} paddingBlockStart={4} className="mx-auto w-full max-w-[560px] pb-[calc(6.5rem+env(safe-area-inset-bottom))]">
+      <SyncBoot />
+      <VStack gap={4} paddingInline={4} paddingBlockStart={4} className="mx-auto w-full max-w-[560px] pt-[max(1rem,env(safe-area-inset-top))] pb-[calc(6.5rem+env(safe-area-inset-bottom))]">
+        <SyncStatus />
+        <InstallHint />
         {children}
       </VStack>
       <Suspense fallback={null}>

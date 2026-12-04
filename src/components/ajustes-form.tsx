@@ -15,8 +15,10 @@ import { VStack } from "@astryxdesign/core/VStack";
 import { Download, LogOut, Upload } from "lucide-react";
 import { useTheme } from "next-themes";
 import { useRef, useState, useSyncExternalStore, useTransition } from "react";
-import { importarBackupAction, sairAction, salvarAjustesAction } from "@/lib/actions";
-import { addMonth, fmtInput, ymLabel } from "@/lib/format";
+import { importarBackupAction, sairAction } from "@/lib/actions";
+import { clearLocal, dispatch, refresh, useStore } from "@/lib/offline/store";
+import { Invalid, sanitizeOp } from "@/lib/ops";
+import { addMonth, fmtInput, parseBRL, ymLabel } from "@/lib/format";
 
 interface Props {
   saldo: number;
@@ -34,7 +36,8 @@ export function AjustesForm({ saldo, saldoData, gastoSolto, gastoSoltoInicio, mo
   const showToast = useToast();
   const { theme, setTheme } = useTheme();
   const mounted = useSyncExternalStore(subscribe, () => true, () => false);
-  const [pendingSave, startSave] = useTransition();
+  const { ops, status } = useStore();
+  const [confirmExit, setConfirmExit] = useState(false);
   const [pendingImport, startImport] = useTransition();
   const [pendingExit, startExit] = useTransition();
 
@@ -55,19 +58,38 @@ export function AjustesForm({ saldo, saldoData, gastoSolto, gastoSoltoInicio, mo
 
   const save = () => {
     setError(null);
-    startSave(async () => {
-      const r = await salvarAjustesAction({ saldo: saldoV, gastoSolto: gs, gastoSoltoInicio: desde });
-      if (r.error) setError(r.error);
-      else showToast({ body: "Ajustes salvos" });
-    });
+    try {
+      const saldoN = parseBRL(saldoV);
+      const gsN = parseBRL(gs) ?? 0;
+      if (saldoN == null || Number.isNaN(saldoN)) throw new Invalid("Saldo inicial inválido.");
+      if (Number.isNaN(gsN)) throw new Invalid("Gasto solto inválido.");
+      dispatch(sanitizeOp({ t: "ajustes", saldo: saldoN, gastoSolto: gsN, gastoSoltoInicio: desde }));
+      showToast({ body: "Ajustes salvos" });
+    } catch (err) {
+      if (err instanceof Invalid) setError(err.message);
+      else throw err;
+    }
   };
+
+  const exit = () =>
+    startExit(async () => {
+      await clearLocal(); // os dados financeiros não ficam no aparelho depois de sair
+      await sairAction();
+    });
 
   const doImport = () =>
     startImport(async () => {
-      const r = await importarBackupAction(importText ?? "");
       setImportText(null);
-      if (r.error) showToast({ body: r.error, type: "error" });
-      else showToast({ body: "Backup restaurado" });
+      try {
+        // Restaurar substitui tudo no servidor, então precisa de internet e da fila já enviada.
+        if (ops.length) throw new Error("Aguarde as alterações pendentes serem enviadas.");
+        const r = await importarBackupAction(importText ?? "");
+        if (r.error) throw new Error(r.error);
+        await refresh();
+        showToast({ body: "Backup restaurado" });
+      } catch (err) {
+        showToast({ body: err instanceof Error && !(err instanceof TypeError) ? err.message : "Sem conexão: restaurar backup precisa de internet.", type: "error" });
+      }
     });
 
   return (
@@ -99,7 +121,7 @@ export function AjustesForm({ saldo, saldoData, gastoSolto, gastoSoltoInicio, mo
           <Text color="secondary">Comida, combustível e o que não é conta fixa. Entra no Resumo como saída mensal.</Text>
           <TextInput label="Por mês (R$)" size="lg" value={gs} onChange={setGs} inputMode="decimal" placeholder="0,00" />
           <Selector label="A partir de" size="lg" options={monthOptions} value={desde} onChange={(v) => setDesde(v ?? "")} presentation="adaptive" />
-          <Button label="Salvar ajustes" variant="primary" size="lg" isLoading={pendingSave} onClick={save} width="100%" />
+          <Button label="Salvar ajustes" variant="primary" size="lg" onClick={save} width="100%" />
         </VStack>
       </Card>
 
@@ -140,11 +162,21 @@ export function AjustesForm({ saldo, saldoData, gastoSolto, gastoSoltoInicio, mo
         </VStack>
       </Card>
 
-      <Button label="Sair deste aparelho" variant="ghost" size="lg" icon={<Icon icon={LogOut} />} isLoading={pendingExit} onClick={() => startExit(() => sairAction())} width="100%" />
+      <Button label="Sair deste aparelho" variant="ghost" size="lg" icon={<Icon icon={LogOut} />} isLoading={pendingExit} onClick={() => (ops.length ? setConfirmExit(true) : exit())} width="100%" />
 
       <Text type="supporting" color="secondary" justify="center">
         {counts.contas} contas · {counts.entradas} entradas · versão dos dados {rev}
       </Text>
+
+      <AlertDialog
+        isOpen={confirmExit}
+        onOpenChange={setConfirmExit}
+        title="Sair com alterações pendentes?"
+        description={`Há ${ops.length} alteração(ões) neste aparelho que ainda não foram enviadas${status === "offline" ? " (sem conexão)" : ""}. Se sair agora, elas serão perdidas.`}
+        actionLabel="Sair mesmo assim"
+        cancelLabel="Cancelar"
+        onAction={exit}
+      />
 
       <AlertDialog
         isOpen={importText !== null}

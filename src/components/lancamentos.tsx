@@ -23,10 +23,11 @@ import { useToast } from "@astryxdesign/core/Toast";
 import { VStack } from "@astryxdesign/core/VStack";
 import { Plus, Trash2 } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
-import { useOptimistic, useState, useTransition, type ComponentProps, type FormEvent } from "react";
+import { useState, type ComponentProps, type FormEvent } from "react";
 import { byDate, faltaOf, statusOf, entradasSummary, paidOf } from "@/lib/derive";
-import { excluirAction, marcarAction, salvarContaAction, salvarEntradaAction } from "@/lib/actions";
-import { addMonth, dayLabel, fmtInput, money, ymLabel } from "@/lib/format";
+import { dispatch } from "@/lib/offline/store";
+import { Invalid, newId, sanitizeOp, type Op } from "@/lib/ops";
+import { addMonth, dayLabel, fmtInput, money, parseBRL, ymLabel } from "@/lib/format";
 import { TIPOS, type Conta, type Entrada, type Kind } from "@/lib/types";
 
 type Rec = Conta | Entrada;
@@ -55,24 +56,12 @@ export function Lancamentos({ kind, month, months, today, records, overdue }: Pr
   const showToast = useToast();
   const router = useRouter();
   const pathname = usePathname();
-  const [, startTransition] = useTransition();
   const [filter, setFilter] = useState("todas");
   const [sheet, setSheet] = useState<{ record: Rec | null; n: number } | null>(null);
 
-  // Marcar pago/recebido aparece na hora; a Server Action confirma (ou desfaz, com aviso) em seguida.
-  const [list, setOptimistic] = useOptimistic(records, (state, change: { id: string; done: boolean }) =>
-    state.map((r) => {
-      if (r.id !== change.id) return r;
-      return isConta(r) ? { ...r, pago: change.done, parcial: change.done ? null : r.parcial } : { ...r, recebido: change.done };
-    }),
-  );
-
-  const toggle = (id: string, done: boolean) =>
-    startTransition(async () => {
-      setOptimistic({ id, done });
-      const result = await marcarAction(kind, id, done);
-      if (result.error) showToast({ body: result.error, type: "error" });
-    });
+  // Tudo passa pelo store: a alteração aparece na hora, fica guardada no aparelho e é enviada quando houver internet.
+  const list = records;
+  const toggle = (id: string, done: boolean) => dispatch({ t: "marcar", kind, id, value: done });
 
   const rows = [...list].sort(byDate).filter((r) => (filter === "todas" ? true : filter === "abertas" ? !isDone(r) : isDone(r)));
 
@@ -192,7 +181,7 @@ export function Lancamentos({ kind, month, months, today, records, overdue }: Pr
             onSaved={(mes) => {
               setSheet(null);
               showToast({ body: sheet.record ? "Alterações salvas" : `${copy.singular[0].toUpperCase()}${copy.singular.slice(1)} adicionada` });
-              if (mes && mes !== month) router.replace(`${pathname}?mes=${mes}`);
+              if (mes !== month) router.replace(`${pathname}?mes=${mes}`);
             }}
             onDeleted={() => {
               setSheet(null);
@@ -239,7 +228,7 @@ function SheetForm({
   month: string;
   months: string[];
   onClose: () => void;
-  onSaved: (mes?: string) => void;
+  onSaved: (mes: string) => void;
   onDeleted: () => void;
 }) {
   const copy = COPY[kind];
@@ -253,7 +242,6 @@ function SheetForm({
   const [repetir, setRepetir] = useState("1");
   const [error, setError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const [pending, startTransition] = useTransition();
 
   const monthOptions = (() => {
     const set = new Set(months);
@@ -266,21 +254,21 @@ function SheetForm({
   const submit = (e: FormEvent) => {
     e.preventDefault();
     setError(null);
-    startTransition(async () => {
-      const base = { id: record?.id ?? null, nome, valor, venc: venc ?? "", mes, repetir: Number(repetir) };
-      const result = kind === "conta" ? await salvarContaAction({ ...base, tipo, parcial }) : await salvarEntradaAction(base);
-      if (result.error) setError(result.error);
-      else onSaved(result.mes);
-    });
+    try {
+      const op = buildOp(kind, record, { nome, valor, venc: venc ?? "", mes, tipo, parcial, repetir: Number(repetir) });
+      dispatch(op);
+      onSaved(op.t === "conta" || op.t === "entrada" ? op.mes : mes);
+    } catch (err) {
+      if (err instanceof Invalid) setError(err.message);
+      else throw err;
+    }
   };
 
-  const remove = () =>
-    startTransition(async () => {
-      const result = await excluirAction(kind, record!.id);
-      setConfirmDelete(false);
-      if (result.error) setError(result.error);
-      else onDeleted();
-    });
+  const remove = () => {
+    setConfirmDelete(false);
+    dispatch({ t: "excluir", kind, id: record!.id });
+    onDeleted();
+  };
 
   return (
     <form onSubmit={submit} noValidate>
@@ -310,9 +298,9 @@ function SheetForm({
         {!editing && <Selector label="Repetir" size="lg" options={REPEAT} value={repetir} onChange={(v) => v && setRepetir(v)} presentation="adaptive" />}
 
         <VStack gap={2}>
-          <Button type="submit" label="Salvar" variant="primary" size="lg" isLoading={pending} width="100%" />
+          <Button type="submit" label="Salvar" variant="primary" size="lg" width="100%" />
           {editing ? (
-            <Button label="Excluir" variant="ghost" size="lg" icon={<Icon icon={Trash2} />} onClick={() => setConfirmDelete(true)} isDisabled={pending} width="100%" />
+            <Button label="Excluir" variant="ghost" size="lg" icon={<Icon icon={Trash2} />} onClick={() => setConfirmDelete(true)} width="100%" />
           ) : (
             <Button label="Cancelar" variant="ghost" size="lg" onClick={onClose} width="100%" />
           )}
@@ -327,9 +315,39 @@ function SheetForm({
         actionLabel="Excluir"
         cancelLabel="Cancelar"
         onAction={remove}
-        isActionLoading={pending}
       />
     </form>
   );
 }
 
+
+interface Fields {
+  nome: string;
+  valor: string;
+  venc: string;
+  mes: string;
+  tipo: string;
+  parcial: string;
+  repetir: number;
+}
+
+/** Monta a operação a partir do formulário. Lança Invalid com mensagem para a pessoa. */
+function buildOp(kind: Kind, record: Rec | null, f: Fields): Op {
+  const valor = parseBRL(f.valor);
+  if (valor == null || Number.isNaN(valor)) throw new Invalid("Informe um valor válido.");
+  const parcial = parseBRL(f.parcial);
+  if (Number.isNaN(parcial)) throw new Invalid("Valor pago parcial inválido.");
+
+  const creating = record === null;
+  const base = {
+    id: record?.id ?? null,
+    // Ids gerados aqui, no aparelho: se o envio for repetido depois de uma queda de internet, não duplica.
+    ids: creating ? Array.from({ length: f.repetir }, newId) : [],
+    repetir: creating ? f.repetir : 1,
+    nome: f.nome,
+    valor,
+    venc: f.venc,
+    mes: f.mes,
+  };
+  return sanitizeOp(kind === "conta" ? { t: "conta", ...base, tipo: f.tipo, parcial } : { t: "entrada", ...base });
+}
