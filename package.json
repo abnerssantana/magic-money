@@ -32,7 +32,7 @@
   "devDependencies": {
     "@astryxdesign/cli": "^0.7.17",
     "@tailwindcss/postcss": "^4.3.0",
-    "@types/node": "^25",
+    "@types/node": "^26",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "esbuild": "^0.28.2",
